@@ -9,6 +9,7 @@ pub struct DownloadConfig {
     pub quality: Option<Quality>,
     pub max_items: Option<usize>,
     pub skip_confirmation: bool,
+    pub concurrency: usize,
 }
 
 impl Default for DownloadConfig {
@@ -20,6 +21,7 @@ impl Default for DownloadConfig {
             quality: None,
             max_items: None,
             skip_confirmation: false,
+            concurrency: 4,
         }
     }
 }
@@ -38,6 +40,7 @@ pub struct DownloadConfigBuilder {
     quality: Option<Quality>,
     max_items: Option<usize>,
     skip_confirmation: bool,
+    concurrency: usize,
 }
 
 impl DownloadConfigBuilder {
@@ -71,6 +74,11 @@ impl DownloadConfigBuilder {
         self
     }
 
+    pub fn concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = concurrency;
+        self
+    }
+
     pub fn build(self) -> DownloadConfig {
         DownloadConfig {
             urls: self.urls,
@@ -79,6 +87,7 @@ impl DownloadConfigBuilder {
             quality: self.quality,
             max_items: self.max_items,
             skip_confirmation: self.skip_confirmation,
+            concurrency: self.concurrency,
         }
     }
 }

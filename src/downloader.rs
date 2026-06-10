@@ -2,7 +2,10 @@ use crate::config::DownloadConfig;
 use crate::playlist::DownloadItem;
 use crate::url::{extract_video_id, is_valid_youtube_url};
 use console::style;
-use std::process::Command;
+use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use std::sync::Arc;
+use tokio::sync::{Semaphore, Notify};
+use tokio::process::Command;
 
 pub struct DownloadResult {
     pub success: bool,
@@ -13,21 +16,67 @@ pub struct DownloadResult {
 
 pub struct Downloader {
     config: DownloadConfig,
+    multi_progress: MultiProgress,
 }
 
 impl Downloader {
     pub fn new(config: DownloadConfig) -> Self {
-        Self { config }
+        Self { 
+            config,
+            multi_progress: MultiProgress::new(),
+        }
     }
 
-    /// Download multiple videos sequentially
-    pub async fn download_all(&self) -> Vec<DownloadResult> {
+    /// Download multiple videos concurrently using worker pool
+    pub async fn download_all(&self, abort_notify: Arc<Notify>) -> Vec<DownloadResult> {
         let items = self.resolve_urls().await;
-        let mut results = Vec::new();
+        
+        if items.is_empty() {
+            return Vec::new();
+        }
+        
+        println!(
+            "{} Starting {} download(s) with {} worker(s)...",
+            style("→").cyan(),
+            items.len(),
+            self.config.concurrency
+        );
+        println!("{} Press Ctrl+C to cancel...", style("ℹ").blue());
+
+        let semaphore = Arc::new(Semaphore::new(self.config.concurrency));
+        let mut handles = Vec::new();
 
         for item in items {
-            let result = self.download_item(&item).await;
-            results.push(result);
+            let sem = semaphore.clone();
+            let config = self.config.clone();
+            let multi_progress = self.multi_progress.clone();
+            let abort = abort_notify.clone();
+            
+            let handle = tokio::spawn(async move {
+                tokio::select! {
+                    _ = abort.notified() => {
+                        // Abort requested, return without downloading
+                        DownloadResult {
+                            success: false,
+                            video_id: item.id.clone(),
+                            title: item.title.clone(),
+                            error: Some("Cancelled".to_string()),
+                        }
+                    }
+                    result = async {
+                        let _permit = sem.acquire().await.unwrap();
+                        Self::download_item_static(&item, &config, multi_progress).await
+                    } => result
+                }
+            });
+            handles.push(handle);
+        }
+
+        let mut results = Vec::new();
+        for handle in handles {
+            if let Ok(result) = handle.await {
+                results.push(result);
+            }
         }
 
         results
@@ -63,8 +112,12 @@ impl Downloader {
         items
     }
 
-    /// Download a single item
-    async fn download_item(&self, item: &DownloadItem) -> DownloadResult {
+    /// Static download method for spawned tasks
+    async fn download_item_static(
+        item: &DownloadItem, 
+        config: &DownloadConfig, 
+        multi_progress: MultiProgress
+    ) -> DownloadResult {
         // Validate URL
         if !is_valid_youtube_url(&item.url) {
             return DownloadResult {
@@ -75,41 +128,13 @@ impl Downloader {
             };
         }
 
-        println!(
-            "{} Downloading: {} ({})",
-            style("→").cyan(),
-            item.title.as_deref().unwrap_or(&item.id),
-            item.id
-        );
-
-        // Build yt-dlp command
-        let mut cmd = Command::new("yt-dlp");
-
-        // Add format options
-        if self.config.output_format.is_audio() {
-            cmd.args([
-                "-x",
-                "--audio-format",
-                self.config.output_format.audio_format_for_yt_dlp(),
-            ]);
-        } else {
-            let format_selector = self.config.output_format.video_format_selector(self.config.quality.as_ref());
-            cmd.args(["-f", &format_selector]);
-            cmd.args(["--merge-output-format", self.config.output_format.merge_output_format()]);
-        }
-
-        // Set output template
-        let output_path = self.config.output_dir.display().to_string();
-        let output_template = format!("{}/%(title)s.%(ext)s", output_path);
-        cmd.args(["-o", &output_template]);
-
-        // Add progress and newline options
-        cmd.args(["--newline", "--progress"]);
-
-        cmd.arg(&item.url);
+        let bar = multi_progress.add(ProgressBar::new(100));
+        bar.set_style(ProgressStyle::default_spinner().template("{spinner} {msg} [{elapsed_precise}]").unwrap());
+        bar.set_message(format!("Downloading: {}", item.title.as_deref().unwrap_or(&item.id)));
 
         // Create output directory if needed
-        if let Err(e) = std::fs::create_dir_all(&self.config.output_dir) {
+        if let Err(e) = std::fs::create_dir_all(&config.output_dir) {
+            bar.finish();
             return DownloadResult {
                 success: false,
                 video_id: item.id.clone(),
@@ -118,34 +143,67 @@ impl Downloader {
             };
         }
 
-        // Run download
-        match cmd.output() {
-            Ok(output) => {
-                if output.status.success() {
-                    println!("{} Downloaded: {}", style("✓").green(), item.id);
-                    DownloadResult {
-                        success: true,
-                        video_id: item.id.clone(),
-                        title: item.title.clone(),
-                        error: None,
+        // Build yt-dlp command
+        let format_selector = if config.output_format.is_audio() {
+            config.output_format.video_format_selector(None)
+        } else {
+            config.output_format.video_format_selector(config.quality.as_ref())
+        };
+        
+        let output_template = format!("{}/%(title)s.%(ext)s", config.output_dir.display());
+
+        let mut cmd = Command::new("yt-dlp");
+        cmd.args(["-f", &format_selector]);
+        cmd.args(["--newline", "--progress"]);
+        cmd.arg("--output").arg(&output_template);
+        cmd.arg(&item.url);
+
+        if config.output_format.is_audio() {
+            cmd.arg("-x").arg("--audio-format").arg(config.output_format.audio_format_for_yt_dlp());
+        } else {
+            cmd.arg("--merge-output-format").arg(config.output_format.merge_output_format());
+        }
+
+        match cmd.spawn() {
+            Ok(mut child) => {
+                match child.wait().await {
+                    Ok(status) => {
+                        if status.success() {
+                            bar.finish();
+                            println!("{} Downloaded: {}", style("✓").green(), item.id);
+                            DownloadResult {
+                                success: true,
+                                video_id: item.id.clone(),
+                                title: item.title.clone(),
+                                error: None,
+                            }
+                        } else {
+                            bar.finish();
+                            let error_msg = "Download failed".to_string();
+                            eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
+                            DownloadResult {
+                                success: false,
+                                video_id: item.id.clone(),
+                                title: item.title.clone(),
+                                error: Some(error_msg),
+                            }
+                        }
                     }
-                } else {
-                    let stderr = String::from_utf8_lossy(&output.stderr).to_string();
-                    let error_msg = if stderr.is_empty() {
-                        "Unknown error".to_string()
-                    } else {
-                        stderr.lines().last().unwrap_or("Unknown error").to_string()
-                    };
-                    eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
-                    DownloadResult {
-                        success: false,
-                        video_id: item.id.clone(),
-                        title: item.title.clone(),
-                        error: Some(error_msg),
+                    Err(e) => {
+                        bar.finish();
+                        let err = format!("Process error: {}", e);
+                        eprintln!("{} Error: {} ({})", style("✗").red(), item.id, err);
+                        DownloadResult {
+                            success: false,
+                            video_id: item.id.clone(),
+                            title: item.title.clone(),
+                            error: Some(err),
+                        }
                     }
                 }
             }
             Err(e) => {
+                bar.finish();
                 let err = if e.kind() == std::io::ErrorKind::NotFound {
                     "yt-dlp not found".to_string()
                 } else {

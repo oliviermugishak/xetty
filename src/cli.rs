@@ -32,9 +32,13 @@ pub enum Commands {
         #[arg(short, long)]
         yes: bool,
 
-        /// Quality selection (best, high, medium, low)
+        /// Quality selection (best, four-k, hd1080, hd720, hd480, sd360)
         #[arg(long, value_enum)]
         quality: Option<QualityOpt>,
+
+        /// Number of concurrent downloads (default: 4)
+        #[arg(short = 'c', long, default_value = "4")]
+        concurrency: usize,
     },
 
     /// Show video information without downloading

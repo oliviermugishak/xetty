@@ -16,10 +16,21 @@ use console::style;
 use clap::Parser;
 use dialoguer::Confirm;
 use std::path::PathBuf;
+use std::sync::Arc;
+use tokio::sync::Notify;
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
+    let abort_notify = Arc::new(Notify::new());
+    
+    // Set up Ctrl+C handler
+    let abort_clone = abort_notify.clone();
+    tokio::spawn(async move {
+        let _ = tokio::signal::ctrl_c().await;
+        println!("\n{} Ctrl+C received, cancelling downloads...", style("⚠").yellow());
+        abort_clone.notify_waiters();
+    });
 
     match cli.command {
         Commands::Download {
@@ -29,7 +40,16 @@ async fn main() -> anyhow::Result<()> {
             max_items,
             yes,
             quality,
+            concurrency,
         } => {
+            // Warn if concurrency is too high
+            if concurrency > 8 {
+                println!(
+                    "{}",
+                    style("⚠ Warning: High concurrency may trigger YouTube rate limiting.").yellow()
+                );
+            }
+            
             // Check dependencies first
             if let Err(e) = ensure_dependencies(false).await {
                 eprintln!("{} Missing dependencies. Run with --auto-install or 'xetty check --auto-install'", 
@@ -46,6 +66,7 @@ async fn main() -> anyhow::Result<()> {
                 .max_items(max_items)
                 .quality(quality.map(|q| Quality::from(q)))
                 .skip_confirmation(yes)
+                .concurrency(concurrency)
                 .build();
 
             // Check if any URL is a playlist and warn about size
@@ -65,7 +86,7 @@ async fn main() -> anyhow::Result<()> {
             }
 
             let downloader = Downloader::new(config);
-            let results = downloader.download_all().await;
+            let results = downloader.download_all(abort_notify).await;
             downloader.print_summary(&results);
 
             // Exit with error code if any download failed

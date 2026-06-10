@@ -11,9 +11,10 @@ A fast, simple Rust CLI tool for downloading YouTube videos and playlists in mul
 - ✅ Output formats: `mp4`, `mp3`, `webm`, `mkv`, `m4a`, `wav`
 - ✅ Quality selection: `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360`
 - ✅ Smart fallback for quality (e.g., 4K → 1080p fallback)
+- ✅ Concurrent downloads (configurable with `--concurrency`)
+- ✅ Ctrl+C abort support for ongoing downloads
 - ✅ Auto-install yt-dlp and ffmpeg on Arch Linux (Omazhmy)
-- ✅ Progress tracking
-- ✅ Simple terminal output
+- ✅ Progress tracking with progress bars
 
 ## Requirements
 
@@ -134,6 +135,21 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 | `--max-items <N>` | Maximum playlist items to download | unlimited |
 | `-y, --yes` | Skip confirmation prompts | `false` |
 | `--quality <QUALITY>` | Quality: `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360` | `best` |
+| `-c, --concurrency <N>` | Number of concurrent downloads | `4` |
+
+### Concurrent Downloads
+
+Download multiple videos or entire playlists concurrently:
+
+```bash
+# Download 3 videos concurrently
+xetty download --url "URL1" --url "URL2" --url "URL3" --concurrency 3
+
+# Download playlist with 6 concurrent workers
+xetty download --url "https://youtube.com/playlist?list=..." --concurrency 6 --max-items 50
+```
+
+Press `Ctrl+C` to cancel ongoing downloads at any time.
 
 ## Supported Formats
 
@@ -150,9 +166,7 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 
 ⚠️ Some YouTube playlists can be very large or auto-generated (like mixes, starting with RD_). Use `--max-items` to limit downloads.
 
-Auto-generated mixes (e.g., Radio playlists) are automatically detected and require `--max-items` to proceed.
-
-If a playlist has more than 50 videos, Xetty will prompt for confirmation unless `--yes` is provided.
+If a playlist has more than 50 videos without `--max-items`, Xetty will show an error. Use `--max-items 100` to download up to 100 videos, or `--yes` to skip confirmation prompts.
 
 ## License
 
