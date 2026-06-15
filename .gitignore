@@ -1,7 +1,6 @@
 # Build artifacts
 /target/
 **/*.rs.bk
-Cargo.lock
 
 # OS files
 .DS_Store

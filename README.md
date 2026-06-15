@@ -1,173 +1,141 @@
 # Xetty
 
-A fast, simple Rust CLI tool for downloading YouTube videos and playlists in multiple formats.
+[![CI](https://github.com/oliviermugishak/xetty/actions/workflows/ci.yml/badge.svg)](https://github.com/oliviermugishak/xetty/actions/workflows/ci.yml)
+[![Crates.io](https://img.shields.io/crates/v/xetty)](https://crates.io/crates/xetty)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
-## Features
+**Xetty** is a fast Rust CLI tool for downloading YouTube videos and playlists via `yt-dlp`. It wraps `yt-dlp` and `ffmpeg` with a friendly interface — concurrent downloads, quality selection, playlist safety checks, and progress bars.
 
-- ✅ Download single YouTube videos
-- ✅ Download multiple URLs
-- ✅ Full playlist support with auto-expansion
-- ✅ Auto-generated playlist detection (mixes, RD_ playlists)
-- ✅ Output formats: `mp4`, `mp3`, `webm`, `mkv`, `m4a`, `wav`
-- ✅ Quality selection: `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360`
-- ✅ Smart fallback for quality (e.g., 4K → 1080p fallback)
-- ✅ Concurrent downloads (configurable with `--concurrency`)
-- ✅ Ctrl+C abort support for ongoing downloads
-- ✅ Auto-install yt-dlp and ffmpeg on Arch Linux (Omazhmy)
-- ✅ Progress tracking with progress bars
+## Architecture
 
-## Requirements
+```
+                  ┌─────────────┐
+                  │   xetty CLI  │
+                  │  (clap args) │
+                  └──────┬──────┘
+                         │
+          ┌──────────────┼──────────────┐
+          ▼              ▼              ▼
+   ┌──────────┐   ┌──────────┐   ┌──────────┐
+   │ download │   │   info   │   │  check   │
+   └────┬─────┘   └────┬─────┘   └────┬─────┘
+        │              │              │
+        ▼              ▼              ▼
+   ┌──────────────────────────────────────┐
+   │           yt-dlp + ffmpeg            │
+   │    (external, installed separately)  │
+   └──────────────────────────────────────┘
+```
 
-- **Rust** (for building)
-- **yt-dlp** (for downloading)
-- **FFmpeg** (for media processing)
+- **`xetty download`** — resolves URLs (single, multi, playlists, auto-generated mixes), spawns concurrent `yt-dlp` workers with progress bars, handles Ctrl+C abort
+- **`xetty info`** — dumps `yt-dlp --dump-json` metadata for a video
+- **`xetty check`** — verifies `yt-dlp` and `ffmpeg` are installed; `--auto-install` installs them on Arch Linux
 
-## Installation
+## Quick Start
 
 ### One-liner (Arch Linux)
 
 ```bash
-curl -sSL https://raw.githubusercontent.com/yourname/xetty/main/install.sh | bash
+curl -sSL https://raw.githubusercontent.com/oliviermugishak/xetty/main/install.sh | bash
 ```
 
-### Manual Installation
+### Manual Install
 
 ```bash
-# Clone the repo
-git clone https://github.com/yourname/xetty.git
+git clone https://github.com/oliviermugishak/xetty.git
 cd xetty
-
-# Build and install
 cargo build --release
 sudo cp target/release/xetty /usr/local/bin/
 ```
 
-### Install Dependencies (Arch Linux)
+### Dependencies
+
+Requires **yt-dlp** and **ffmpeg** in `PATH`:
 
 ```bash
-# Install yt-dlp and ffmpeg
-sudo pacman -S yt-dlp ffmpeg
-
-# Or use an AUR helper
-paru -S yt-dlp ffmpeg
-```
-
-Check if dependencies are installed:
-
-```bash
-xetty check
-```
-
-Auto-install missing dependencies:
-
-```bash
-xetty check --auto-install
+xetty check                     # see what's missing
+xetty check --auto-install      # install on Arch Linux
 ```
 
 ## Usage
 
-### Download a single video
-
 ```bash
-xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp4 --path ./downloads
-```
+# Download a video
+xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp4
 
-### Download audio (MP3)
-
-```bash
+# Download audio
 xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp3 --path ./music
-```
 
-### Download multiple videos
+# Download a playlist (safety check prevents accidental 1000+ item downloads)
+xetty download --url "https://youtube.com/playlist?list=PLAYLIST_ID" --max-items 25
 
-```bash
+# Multiple URLs, concurrent
 xetty download \
   --url "https://youtube.com/watch?v=VIDEO_1" \
   --url "https://youtube.com/watch?v=VIDEO_2" \
-  --format mp4 \
-  --path ./downloads
-```
+  --concurrency 3
 
-### Download a playlist with auto-generated mixes
+# Quality selection
+xetty download --url "..." --format mp4 --quality hd1080
 
-```bash
-# Works with standard playlists
-xetty download --url "https://youtube.com/playlist?list=PLAYLIST_ID" --format mp4 --path ./downloads --max-items 25
+# Skip all prompts (non-interactive)
+xetty download --url "..." --yes
 
-# Also works with auto-generated mixes (like "Radio" mixes)
-xetty download --url "https://youtube.com/watch?v=VIDEO_ID&list=RD_VIDEO_ID" --format mp3 --path ./music --max-items 10 --yes
-```
-
-### Download with quality selection
-
-```bash
-# 1080p HD video
-xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp4 --quality hd1080
-
-# 4K video (falls back to 1080p/720p if 4K not available)
-xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp4 --quality four-k
-```
-
-### Skip confirmation prompts
-
-```bash
-xetty download \
-  --url "https://youtube.com/playlist?list=PLAYLIST_ID" \
-  --format mp3 \
-  --path ./music \
-  --max-items 50 \
-  --yes
-```
-
-### Get video info without downloading
-
-```bash
+# Get video JSON metadata
 xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 ```
 
-## CLI Options
+## CLI Reference
 
-| Option | Description | Default |
-|--------|-------------|---------|
-| `-u, --url <URL>` | YouTube video or playlist URL (required, multiple allowed) | - |
-| `-f, --format <FORMAT>` | Output format: `mp4`, `mp3`, `webm`, `mkv`, `m4a`, `wav` | `mp4` |
-| `-p, --path <PATH>` | Output directory | `./downloads` |
-| `--max-items <N>` | Maximum playlist items to download | unlimited |
-| `-y, --yes` | Skip confirmation prompts | `false` |
-| `--quality <QUALITY>` | Quality: `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360` | `best` |
-| `-c, --concurrency <N>` | Number of concurrent downloads | `4` |
+### `xetty download`
 
-### Concurrent Downloads
+| Option                  | Description                                   | Default        |
+|-------------------------|-----------------------------------------------|----------------|
+| `-u, --url <URL>`       | YouTube video/playlist URL _(repeatable)_     | _(required)_   |
+| `-f, --format <FMT>`    | Output format: `mp4`, `mp3`, `webm`, `mkv`, `m4a`, `wav` | `mp4` |
+| `-p, --path <PATH>`     | Output directory                              | `./downloads`  |
+| `--max-items <N>`       | Max playlist items to download                | unlimited      |
+| `-y, --yes`             | Skip confirmation prompts                     | `false`        |
+| `--quality <QUAL>`      | `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360` | `best` |
+| `-c, --concurrency <N>` | Concurrent download workers                   | `4`            |
 
-Download multiple videos or entire playlists concurrently:
+### `xetty info`
 
-```bash
-# Download 3 videos concurrently
-xetty download --url "URL1" --url "URL2" --url "URL3" --concurrency 3
+| Option            | Description              | Default        |
+|-------------------|--------------------------|----------------|
+| `-u, --url <URL>` | YouTube video URL        | _(required)_   |
 
-# Download playlist with 6 concurrent workers
-xetty download --url "https://youtube.com/playlist?list=..." --concurrency 6 --max-items 50
+### `xetty check`
+
+| Option             | Description                        | Default |
+|--------------------|------------------------------------|---------|
+| `--auto-install`   | Install missing deps (Arch Linux)  | `false` |
+
+## Features
+
+- Concurrent downloads with semaphore-based worker pool
+- Playlist auto-expansion with size safety checks
+- Auto-generated mix/radio detection (`RD_` playlists)
+- Smart quality fallback (4K → 1080p → 720p)
+- Ctrl+C abort with immediate worker cancellation
+- Progress bars via `indicatif`
+- Arch Linux auto-install of `yt-dlp` and `ffmpeg`
+
+## Project Structure
+
 ```
-
-Press `Ctrl+C` to cancel ongoing downloads at any time.
-
-## Supported Formats
-
-| Format | Type |
-|--------|------|
-| `mp4` | Video (best quality) |
-| `webm` | Video (WebM container) |
-| `mkv` | Video (MKV container) |
-| `mp3` | Audio only |
-| `m4a` | Audio only |
-| `wav` | Audio only |
-
-## Playlist Safety
-
-⚠️ Some YouTube playlists can be very large or auto-generated (like mixes, starting with RD_). Use `--max-items` to limit downloads.
-
-If a playlist has more than 50 videos without `--max-items`, Xetty will show an error. Use `--max-items 100` to download up to 100 videos, or `--yes` to skip confirmation prompts.
+src/
+├── main.rs         — Entry point, Ctrl+C handler, command dispatch
+├── cli.rs          — Clap argument definitions
+├── config.rs       — DownloadConfig builder
+├── deps.rs         — Dependency check & install
+├── downloader.rs   — Concurrent download orchestration
+├── error.rs        — Error types
+├── format.rs       — OutputFormat & Quality enums with yt-dlp selectors
+├── playlist.rs     — Playlist resolution via yt-dlp
+└── url.rs          — URL validation and classification
+```
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
