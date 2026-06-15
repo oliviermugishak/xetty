@@ -35,15 +35,15 @@ impl OutputFormat {
             OutputFormat::M4a => "bestaudio/best",
             OutputFormat::Wav => "bestaudio/best",
         };
-        
+
         // Insert quality filter for video formats with smart fallback
         if quality.is_some() && !self.is_audio() {
             let q = quality.unwrap();
             let selectors = match q {
                 Quality::FourK => vec![
                     "bestvideo[height>=2160]+bestaudio/best",
-                    "bestvideo[height>=1440]+bestaudio/best",  // 1440p fallback
-                    "bestvideo[height>=1080]+bestaudio/best",  // 1080p fallback
+                    "bestvideo[height>=1440]+bestaudio/best", // 1440p fallback
+                    "bestvideo[height>=1080]+bestaudio/best", // 1080p fallback
                     "bestvideo+bestaudio/best",
                 ],
                 Quality::Hd1080 => vec![
@@ -66,7 +66,7 @@ impl OutputFormat {
                 ],
                 Quality::Best => vec![base],
             };
-            
+
             // Join selectors for fallback (yt-dlp uses / to separate fallback options)
             selectors.join("/")
         } else {
@@ -99,7 +99,10 @@ impl OutputFormat {
 
     /// Returns true if this format is audio-only
     pub fn is_audio(&self) -> bool {
-        matches!(self, OutputFormat::Mp3 | OutputFormat::M4a | OutputFormat::Wav)
+        matches!(
+            self,
+            OutputFormat::Mp3 | OutputFormat::M4a | OutputFormat::Wav
+        )
     }
 
     /// Returns the audio format string for yt-dlp
@@ -125,7 +128,7 @@ impl Quality {
             Quality::Best => 2160, // Prefer highest available
         }
     }
-    
+
     /// Returns a human-readable quality label
     pub fn label(&self) -> &'static str {
         match self {

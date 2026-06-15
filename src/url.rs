@@ -23,9 +23,9 @@ pub fn is_playlist_url(url: &str) -> bool {
         if parsed.path() == "/watch" {
             let has_list = parsed.query().map(|q| q.contains("list=")).unwrap_or(false);
             // Check if it's an auto-generated playlist (mixes start with RD_)
-            let is_mix = parsed.query_pairs().any(|(key, value)| {
-                key == "list" && value.starts_with("RD_")
-            });
+            let is_mix = parsed
+                .query_pairs()
+                .any(|(key, value)| key == "list" && value.starts_with("RD_"));
             return has_list || is_mix;
         }
         false
@@ -38,9 +38,9 @@ pub fn is_playlist_url(url: &str) -> bool {
 pub fn is_auto_generated_playlist(url: &str) -> bool {
     if let Ok(parsed) = Url::parse(url) {
         if parsed.path() == "/watch" {
-            return parsed.query_pairs().any(|(key, value)| {
-                key == "list" && value.starts_with("RD_")
-            });
+            return parsed
+                .query_pairs()
+                .any(|(key, value)| key == "list" && value.starts_with("RD_"));
         }
     }
     false

@@ -4,8 +4,8 @@ use crate::url::{extract_video_id, is_valid_youtube_url};
 use console::style;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
 use std::sync::Arc;
-use tokio::sync::{Semaphore, Notify};
 use tokio::process::Command;
+use tokio::sync::{Notify, Semaphore};
 
 pub struct DownloadResult {
     pub success: bool,
@@ -21,7 +21,7 @@ pub struct Downloader {
 
 impl Downloader {
     pub fn new(config: DownloadConfig) -> Self {
-        Self { 
+        Self {
             config,
             multi_progress: MultiProgress::new(),
         }
@@ -30,11 +30,11 @@ impl Downloader {
     /// Download multiple videos concurrently using worker pool
     pub async fn download_all(&self, abort_notify: Arc<Notify>) -> Vec<DownloadResult> {
         let items = self.resolve_urls().await;
-        
+
         if items.is_empty() {
             return Vec::new();
         }
-        
+
         println!(
             "{} Starting {} download(s) with {} worker(s)...",
             style("→").cyan(),
@@ -51,7 +51,7 @@ impl Downloader {
             let config = self.config.clone();
             let multi_progress = self.multi_progress.clone();
             let abort = abort_notify.clone();
-            
+
             let handle = tokio::spawn(async move {
                 tokio::select! {
                     _ = abort.notified() => {
@@ -93,8 +93,12 @@ impl Downloader {
                         items.extend(playlist_items);
                     }
                     Err(e) => {
-                        eprintln!("{} Failed to resolve playlist {}: {}", 
-                            style("✗").red(), url, e);
+                        eprintln!(
+                            "{} Failed to resolve playlist {}: {}",
+                            style("✗").red(),
+                            url,
+                            e
+                        );
                     }
                 }
             } else {
@@ -114,9 +118,9 @@ impl Downloader {
 
     /// Static download method for spawned tasks
     async fn download_item_static(
-        item: &DownloadItem, 
-        config: &DownloadConfig, 
-        multi_progress: MultiProgress
+        item: &DownloadItem,
+        config: &DownloadConfig,
+        multi_progress: MultiProgress,
     ) -> DownloadResult {
         // Validate URL
         if !is_valid_youtube_url(&item.url) {
@@ -129,8 +133,15 @@ impl Downloader {
         }
 
         let bar = multi_progress.add(ProgressBar::new(100));
-        bar.set_style(ProgressStyle::default_spinner().template("{spinner} {msg} [{elapsed_precise}]").unwrap());
-        bar.set_message(format!("Downloading: {}", item.title.as_deref().unwrap_or(&item.id)));
+        bar.set_style(
+            ProgressStyle::default_spinner()
+                .template("{spinner} {msg} [{elapsed_precise}]")
+                .unwrap(),
+        );
+        bar.set_message(format!(
+            "Downloading: {}",
+            item.title.as_deref().unwrap_or(&item.id)
+        ));
 
         // Create output directory if needed
         if let Err(e) = std::fs::create_dir_all(&config.output_dir) {
@@ -147,9 +158,11 @@ impl Downloader {
         let format_selector = if config.output_format.is_audio() {
             config.output_format.video_format_selector(None)
         } else {
-            config.output_format.video_format_selector(config.quality.as_ref())
+            config
+                .output_format
+                .video_format_selector(config.quality.as_ref())
         };
-        
+
         let output_template = format!("{}/%(title)s.%(ext)s", config.output_dir.display());
 
         let mut cmd = Command::new("yt-dlp");
@@ -159,49 +172,50 @@ impl Downloader {
         cmd.arg(&item.url);
 
         if config.output_format.is_audio() {
-            cmd.arg("-x").arg("--audio-format").arg(config.output_format.audio_format_for_yt_dlp());
+            cmd.arg("-x")
+                .arg("--audio-format")
+                .arg(config.output_format.audio_format_for_yt_dlp());
         } else {
-            cmd.arg("--merge-output-format").arg(config.output_format.merge_output_format());
+            cmd.arg("--merge-output-format")
+                .arg(config.output_format.merge_output_format());
         }
 
         match cmd.spawn() {
-            Ok(mut child) => {
-                match child.wait().await {
-                    Ok(status) => {
-                        if status.success() {
-                            bar.finish();
-                            println!("{} Downloaded: {}", style("✓").green(), item.id);
-                            DownloadResult {
-                                success: true,
-                                video_id: item.id.clone(),
-                                title: item.title.clone(),
-                                error: None,
-                            }
-                        } else {
-                            bar.finish();
-                            let error_msg = "Download failed".to_string();
-                            eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
-                            DownloadResult {
-                                success: false,
-                                video_id: item.id.clone(),
-                                title: item.title.clone(),
-                                error: Some(error_msg),
-                            }
-                        }
-                    }
-                    Err(e) => {
+            Ok(mut child) => match child.wait().await {
+                Ok(status) => {
+                    if status.success() {
                         bar.finish();
-                        let err = format!("Process error: {}", e);
-                        eprintln!("{} Error: {} ({})", style("✗").red(), item.id, err);
+                        println!("{} Downloaded: {}", style("✓").green(), item.id);
+                        DownloadResult {
+                            success: true,
+                            video_id: item.id.clone(),
+                            title: item.title.clone(),
+                            error: None,
+                        }
+                    } else {
+                        bar.finish();
+                        let error_msg = "Download failed".to_string();
+                        eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
                         DownloadResult {
                             success: false,
                             video_id: item.id.clone(),
                             title: item.title.clone(),
-                            error: Some(err),
+                            error: Some(error_msg),
                         }
                     }
                 }
-            }
+                Err(e) => {
+                    bar.finish();
+                    let err = format!("Process error: {}", e);
+                    eprintln!("{} Error: {} ({})", style("✗").red(), item.id, err);
+                    DownloadResult {
+                        success: false,
+                        video_id: item.id.clone(),
+                        title: item.title.clone(),
+                        error: Some(err),
+                    }
+                }
+            },
             Err(e) => {
                 bar.finish();
                 let err = if e.kind() == std::io::ErrorKind::NotFound {

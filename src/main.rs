@@ -12,8 +12,8 @@ use crate::config::DownloadConfig;
 use crate::deps::ensure_dependencies;
 use crate::downloader::Downloader;
 use crate::format::Quality;
-use console::style;
 use clap::Parser;
+use console::style;
 use dialoguer::Confirm;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,12 +23,15 @@ use tokio::sync::Notify;
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     let abort_notify = Arc::new(Notify::new());
-    
+
     // Set up Ctrl+C handler
     let abort_clone = abort_notify.clone();
     tokio::spawn(async move {
         let _ = tokio::signal::ctrl_c().await;
-        println!("\n{} Ctrl+C received, cancelling downloads...", style("⚠").yellow());
+        println!(
+            "\n{} Ctrl+C received, cancelling downloads...",
+            style("⚠").yellow()
+        );
         abort_clone.notify_waiters();
     });
 
@@ -46,10 +49,11 @@ async fn main() -> anyhow::Result<()> {
             if concurrency > 8 {
                 println!(
                     "{}",
-                    style("⚠ Warning: High concurrency may trigger YouTube rate limiting.").yellow()
+                    style("⚠ Warning: High concurrency may trigger YouTube rate limiting.")
+                        .yellow()
                 );
             }
-            
+
             // Check dependencies first
             if let Err(e) = ensure_dependencies(false).await {
                 eprintln!("{} Missing dependencies. Run with --auto-install or 'xetty check --auto-install'", 
@@ -74,12 +78,10 @@ async fn main() -> anyhow::Result<()> {
             if has_playlist && !yes {
                 println!(
                     "{}",
-                    style("⚠ Some URLs are playlists. Use --max-items to limit downloads.").yellow()
+                    style("⚠ Some URLs are playlists. Use --max-items to limit downloads.")
+                        .yellow()
                 );
-                if !Confirm::new()
-                    .with_prompt("Continue?")
-                    .interact()?
-                {
+                if !Confirm::new().with_prompt("Continue?").interact()? {
                     println!("{}", style("Cancelled.").cyan());
                     return Ok(());
                 }

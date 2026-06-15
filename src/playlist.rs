@@ -51,9 +51,7 @@ pub async fn get_playlist_entries(
     let stdout = String::from_utf8_lossy(&output.stdout);
     let entries: Vec<PlaylistEntry> = stdout
         .lines()
-        .filter_map(|line| {
-            serde_json::from_str(line).ok()
-        })
+        .filter_map(|line| serde_json::from_str(line).ok())
         .collect();
 
     let limit = max_items.unwrap_or(entries.len());
@@ -66,10 +64,7 @@ pub async fn get_playlist_entries(
         .take(limit)
         .map(|entry| {
             // Build full URL from video ID
-            let url = format!(
-                "https://www.youtube.com/watch?v={}",
-                entry.id
-            );
+            let url = format!("https://www.youtube.com/watch?v={}", entry.id);
             DownloadItem {
                 id: entry.id,
                 url,

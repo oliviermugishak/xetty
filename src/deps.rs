@@ -20,7 +20,10 @@ pub async fn ensure_dependencies(auto_install: bool) -> Result<(), anyhow::Error
     }
 
     if missing.is_empty() {
-        println!("{} All dependencies are installed!", style("✓").green().bold());
+        println!(
+            "{} All dependencies are installed!",
+            style("✓").green().bold()
+        );
         Ok(())
     } else if auto_install {
         install_dependencies(&missing).await?;
@@ -46,7 +49,9 @@ async fn install_dependencies(missing: &[&str]) -> Result<(), anyhow::Error> {
                     .map_err(|e| anyhow::anyhow!("Failed to install yt-dlp: {}", e))?;
 
                 if !status.success() {
-                    return Err(anyhow::anyhow!("Failed to install yt-dlp. Please install it manually: pipx install yt-dlp"));
+                    return Err(anyhow::anyhow!(
+                        "Failed to install yt-dlp. Please install it manually: pipx install yt-dlp"
+                    ));
                 }
                 println!("{} yt-dlp installed successfully!", style("✓").green());
             }
@@ -83,7 +88,10 @@ pub fn check_dependencies() -> Result<(), anyhow::Error> {
         println!("{} yt-dlp not found", style("✗").red());
         println!("  Install with: {}", style("pipx install yt-dlp").yellow());
         #[cfg(target_os = "linux")]
-        println!("  Or on Arch Linux: {}", style("sudo pacman -S yt-dlp").yellow());
+        println!(
+            "  Or on Arch Linux: {}",
+            style("sudo pacman -S yt-dlp").yellow()
+        );
     }
 
     if ffmpeg_ok {
@@ -91,11 +99,16 @@ pub fn check_dependencies() -> Result<(), anyhow::Error> {
     } else {
         println!("{} ffmpeg not found", style("✗").red());
         #[cfg(target_os = "linux")]
-        println!("  Install on Arch Linux: {}", style("sudo pacman -S ffmpeg").yellow());
+        println!(
+            "  Install on Arch Linux: {}",
+            style("sudo pacman -S ffmpeg").yellow()
+        );
     }
 
     if !yt_dlp_ok || !ffmpeg_ok {
-        Err(anyhow::anyhow!("Missing dependencies. Please install them."))
+        Err(anyhow::anyhow!(
+            "Missing dependencies. Please install them."
+        ))
     } else {
         Ok(())
     }
