@@ -44,6 +44,7 @@ async fn main() -> anyhow::Result<()> {
             yes,
             quality,
             concurrency,
+            audio_only,
         } => {
             // Warn if concurrency is too high
             if concurrency > 8 {
@@ -63,14 +64,19 @@ async fn main() -> anyhow::Result<()> {
             }
 
             let output_dir = PathBuf::from(&path);
+            let is_audio_only = audio_only && format.is_none();
+            let effective_format = match format {
+                Some(f) => f.into(),
+                None => crate::format::OutputFormat::Mp4,
+            };
             let config = DownloadConfig::builder()
                 .urls(url)
-                .output_format(format.into())
+                .output_format(effective_format)
                 .output_dir(output_dir)
                 .max_items(max_items)
-                .quality(quality.map(|q| Quality::from(q)))
-                .skip_confirmation(yes)
+                .quality(quality.map(Quality::from))
                 .concurrency(concurrency)
+                .audio_only(is_audio_only)
                 .build();
 
             // Check if any URL is a playlist and warn about size

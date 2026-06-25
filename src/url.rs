@@ -34,37 +34,6 @@ pub fn is_playlist_url(url: &str) -> bool {
     }
 }
 
-/// Check if a URL is an auto-generated mix/playlist
-pub fn is_auto_generated_playlist(url: &str) -> bool {
-    if let Ok(parsed) = Url::parse(url) {
-        if parsed.path() == "/watch" {
-            return parsed
-                .query_pairs()
-                .any(|(key, value)| key == "list" && value.starts_with("RD_"));
-        }
-    }
-    false
-}
-
-/// Extract playlist ID from URL
-pub fn extract_playlist_id(url: &str) -> Option<String> {
-    if let Ok(parsed) = Url::parse(url) {
-        if parsed.path() == "/playlist" || parsed.path() == "/watch" {
-            parsed.query_pairs().find_map(|(key, value)| {
-                if key == "list" {
-                    Some(value.to_string())
-                } else {
-                    None
-                }
-            })
-        } else {
-            None
-        }
-    } else {
-        None
-    }
-}
-
 /// Extract video ID from URL
 pub fn extract_video_id(url: &str) -> Option<String> {
     if let Ok(parsed) = Url::parse(url) {

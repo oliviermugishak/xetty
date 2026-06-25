@@ -7,7 +7,6 @@ use std::process::Command;
 pub struct PlaylistEntry {
     pub id: String,
     pub title: Option<String>,
-    pub url: Option<String>,
     #[serde(rename = "playlist_index")]
     pub playlist_index: Option<usize>,
 }
@@ -63,11 +62,9 @@ pub async fn get_playlist_entries(
         .into_iter()
         .take(limit)
         .map(|entry| {
-            // Build full URL from video ID
-            let url = format!("https://www.youtube.com/watch?v={}", entry.id);
             DownloadItem {
-                id: entry.id,
-                url,
+                id: entry.id.clone(),
+                url: build_video_url(&entry.id),
                 title: entry.title,
                 index: entry.playlist_index,
             }

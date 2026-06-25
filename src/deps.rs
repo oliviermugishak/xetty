@@ -28,6 +28,8 @@ pub async fn ensure_dependencies(auto_install: bool) -> Result<(), anyhow::Error
     } else if auto_install {
         install_dependencies(&missing).await?;
         Ok(())
+    } else if missing.contains(&"ffmpeg") {
+        Err(XettyError::FfmpegMissing.into())
     } else {
         Err(XettyError::YtDlpMissing.into())
     }
@@ -40,17 +42,23 @@ async fn install_dependencies(missing: &[&str]) -> Result<(), anyhow::Error> {
     for dep in missing {
         match *dep {
             "yt-dlp" => {
-                println!("Installing yt-dlp...");
-                // Try pipx first, then pip, then pacman (AUR helper)
-                let status = Command::new("sh")
-                    .arg("-c")
-                    .arg("pipx install yt-dlp 2>/dev/null || pip install --user yt-dlp 2>/dev/null || yay -S yt-dlp --noconfirm 2>/dev/null || paru -S yt-dlp --noconfirm 2>/dev/null || sudo pacman -S yt-dlp --noconfirm")
+                println!("Installing yt-dlp via pipx...");
+                if !is_binary_installed("pipx") {
+                    return Err(anyhow::anyhow!(
+                        "pipx is required. Install it first:\n  \
+                         Arch Linux:  sudo pacman -S python-pipx\n  \
+                         Other distros: pip install --user pipx\n  \
+                         See: https://pipx.pypa.io"
+                    ));
+                }
+                let status = Command::new("pipx")
+                    .args(["install", "yt-dlp"])
                     .status()
-                    .map_err(|e| anyhow::anyhow!("Failed to install yt-dlp: {}", e))?;
+                    .map_err(|e| anyhow::anyhow!("Failed to run pipx: {}", e))?;
 
                 if !status.success() {
                     return Err(anyhow::anyhow!(
-                        "Failed to install yt-dlp. Please install it manually: pipx install yt-dlp"
+                        "Failed to install yt-dlp. Try manually: pipx install yt-dlp"
                     ));
                 }
                 println!("{} yt-dlp installed successfully!", style("✓").green());
@@ -87,11 +95,7 @@ pub fn check_dependencies() -> Result<(), anyhow::Error> {
     } else {
         println!("{} yt-dlp not found", style("✗").red());
         println!("  Install with: {}", style("pipx install yt-dlp").yellow());
-        #[cfg(target_os = "linux")]
-        println!(
-            "  Or on Arch Linux: {}",
-            style("sudo pacman -S yt-dlp").yellow()
-        );
+        println!("  pipx not installed? See: {}", style("https://pipx.pypa.io").yellow());
     }
 
     if ffmpeg_ok {

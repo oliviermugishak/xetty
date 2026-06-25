@@ -29,7 +29,7 @@
 
 - **`xetty download`** — resolves URLs (single, multi, playlists, auto-generated mixes), spawns concurrent `yt-dlp` workers with progress bars, handles Ctrl+C abort
 - **`xetty info`** — dumps `yt-dlp --dump-json` metadata for a video
-- **`xetty check`** — verifies `yt-dlp` and `ffmpeg` are installed; `--auto-install` installs them on Arch Linux
+- **`xetty check`** — verifies `yt-dlp` and `ffmpeg` are installed; `--auto-install` installs yt-dlp via pipx
 
 ## Quick Start
 
@@ -54,7 +54,34 @@ Requires **yt-dlp** and **ffmpeg** in `PATH`:
 
 ```bash
 xetty check                     # see what's missing
-xetty check --auto-install      # install on Arch Linux
+xetty check --auto-install      # install yt-dlp via pipx (requires pipx)
+```
+
+## Troubleshooting
+
+### yt-dlp is outdated or missing
+
+xetty uses `pipx` to manage yt-dlp (pacman/repos often have stale versions).
+
+```bash
+# Install pipx first (if not installed)
+
+# Arch Linux
+sudo pacman -S python-pipx
+
+# Ubuntu/Debian
+pip install --user pipx
+
+# macOS
+brew install pipx
+
+# Other distros: see https://pipx.pypa.io
+
+# Then install yt-dlp
+pipx install yt-dlp
+
+# Update yt-dlp later
+pipx upgrade yt-dlp
 ```
 
 ## Usage
@@ -65,6 +92,9 @@ xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp4
 
 # Download audio
 xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --format mp3 --path ./music
+
+# Download audio only (no conversion, keeps YouTube's native format)
+xetty download --url "https://youtube.com/watch?v=VIDEO_ID" --audio-only
 
 # Download a playlist (safety check prevents accidental 1000+ item downloads)
 xetty download --url "https://youtube.com/playlist?list=PLAYLIST_ID" --max-items 25
@@ -98,6 +128,7 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 | `-y, --yes`             | Skip confirmation prompts                     | `false`        |
 | `--quality <QUAL>`      | `best`, `four-k`, `hd1080`, `hd720`, `hd480`, `sd360` | `best` |
 | `-c, --concurrency <N>` | Concurrent download workers                   | `4`            |
+| `--audio-only`          | Download audio in default format (no conversion) | `false`      |
 
 ### `xetty info`
 
@@ -109,17 +140,17 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 
 | Option             | Description                        | Default |
 |--------------------|------------------------------------|---------|
-| `--auto-install`   | Install missing deps (Arch Linux)  | `false` |
+| `--auto-install`   | Install missing deps (yt-dlp via pipx)  | `false` |
 
 ## Features
 
 - Concurrent downloads with semaphore-based worker pool
 - Playlist auto-expansion with size safety checks
-- Auto-generated mix/radio detection (`RD_` playlists)
 - Smart quality fallback (4K → 1080p → 720p)
 - Ctrl+C abort with immediate worker cancellation
 - Progress bars via `indicatif`
-- Arch Linux auto-install of `yt-dlp` and `ffmpeg`
+- yt-dlp auto-install via pipx
+- Audio-only mode (no conversion, keeps YouTube's native format)
 
 ## Project Structure
 

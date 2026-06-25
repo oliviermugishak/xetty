@@ -17,8 +17,8 @@ pub enum Commands {
         url: Vec<String>,
 
         /// Output format (mp4, mp3, webm, mkv, m4a, wav)
-        #[arg(short, long, value_enum, default_value = "mp4")]
-        format: FormatOpt,
+        #[arg(short, long, value_enum)]
+        format: Option<FormatOpt>,
 
         /// Output directory
         #[arg(short, long, default_value = "./downloads")]
@@ -39,6 +39,10 @@ pub enum Commands {
         /// Number of concurrent downloads (default: 4)
         #[arg(short = 'c', long, default_value = "4")]
         concurrency: usize,
+
+        /// Download audio only in default format (no conversion)
+        #[arg(long)]
+        audio_only: bool,
     },
 
     /// Show video information without downloading

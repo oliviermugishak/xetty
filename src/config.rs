@@ -8,8 +8,8 @@ pub struct DownloadConfig {
     pub output_dir: PathBuf,
     pub quality: Option<Quality>,
     pub max_items: Option<usize>,
-    pub skip_confirmation: bool,
     pub concurrency: usize,
+    pub audio_only: bool,
 }
 
 impl Default for DownloadConfig {
@@ -20,8 +20,8 @@ impl Default for DownloadConfig {
             output_dir: PathBuf::from("./downloads"),
             quality: None,
             max_items: None,
-            skip_confirmation: false,
             concurrency: 4,
+            audio_only: false,
         }
     }
 }
@@ -39,8 +39,8 @@ pub struct DownloadConfigBuilder {
     output_dir: PathBuf,
     quality: Option<Quality>,
     max_items: Option<usize>,
-    skip_confirmation: bool,
     concurrency: usize,
+    audio_only: bool,
 }
 
 impl DownloadConfigBuilder {
@@ -69,13 +69,13 @@ impl DownloadConfigBuilder {
         self
     }
 
-    pub fn skip_confirmation(mut self, skip: bool) -> Self {
-        self.skip_confirmation = skip;
+    pub fn concurrency(mut self, concurrency: usize) -> Self {
+        self.concurrency = concurrency;
         self
     }
 
-    pub fn concurrency(mut self, concurrency: usize) -> Self {
-        self.concurrency = concurrency;
+    pub fn audio_only(mut self, audio_only: bool) -> Self {
+        self.audio_only = audio_only;
         self
     }
 
@@ -86,8 +86,8 @@ impl DownloadConfigBuilder {
             output_dir: self.output_dir,
             quality: self.quality,
             max_items: self.max_items,
-            skip_confirmation: self.skip_confirmation,
             concurrency: self.concurrency,
+            audio_only: self.audio_only,
         }
     }
 }

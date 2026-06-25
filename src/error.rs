@@ -22,7 +22,4 @@ pub enum XettyError {
 
     #[error("Playlist may contain many or endless items. Use --max-items to limit.")]
     PlaylistTooLarge,
-
-    #[error("Invalid arguments: {0}")]
-    InvalidArguments(String),
 }

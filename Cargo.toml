@@ -1,6 +1,6 @@
 [package]
 name = "xetty"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2021"
 authors = ["Olivier Mugishak"]
 description = "A fast Rust CLI tool for downloading YouTube videos and playlists via yt-dlp"

@@ -51,17 +51,16 @@ do_install() {
   fi
 
   if ! command -v yt-dlp &> /dev/null; then
-    echo "Installing yt-dlp..."
+    echo "Installing yt-dlp via pipx..."
     if command -v pipx &> /dev/null; then
       pipx install yt-dlp
-    elif python3 -m pip --version &> /dev/null; then
-      python3 -m pip install --user yt-dlp
     else
-      echo "Installing pipx first..."
-      sudo pacman -S python-pipx --noconfirm || {
-        sudo curl -L https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp -o /usr/local/bin/yt-dlp
-        sudo chmod a+rx /usr/local/bin/yt-dlp
-      }
+      echo "Error: pipx is required but not installed."
+      echo "Install pipx first:"
+      echo "  Arch Linux:  sudo pacman -S python-pipx"
+      echo "  Other distros: pip install --user pipx"
+      echo "  See: https://pipx.pypa.io"
+      exit 1
     fi
   fi
 

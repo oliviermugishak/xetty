@@ -1,4 +1,5 @@
 use crate::config::DownloadConfig;
+use crate::error::XettyError;
 use crate::playlist::DownloadItem;
 use crate::url::{extract_video_id, is_valid_youtube_url};
 use console::style;
@@ -128,7 +129,7 @@ impl Downloader {
                 success: false,
                 video_id: item.id.clone(),
                 title: item.title.clone(),
-                error: Some(format!("Invalid URL: {}", item.url)),
+                error: Some(XettyError::InvalidUrl(item.url.clone()).to_string()),
             };
         }
 
@@ -138,10 +139,11 @@ impl Downloader {
                 .template("{spinner} {msg} [{elapsed_precise}]")
                 .unwrap(),
         );
-        bar.set_message(format!(
-            "Downloading: {}",
-            item.title.as_deref().unwrap_or(&item.id)
-        ));
+        let progress_msg = match item.index {
+            Some(i) => format!("Downloading {}: {}", i, item.title.as_deref().unwrap_or(&item.id)),
+            None => format!("Downloading: {}", item.title.as_deref().unwrap_or(&item.id)),
+        };
+        bar.set_message(progress_msg);
 
         // Create output directory if needed
         if let Err(e) = std::fs::create_dir_all(&config.output_dir) {
@@ -150,12 +152,15 @@ impl Downloader {
                 success: false,
                 video_id: item.id.clone(),
                 title: item.title.clone(),
-                error: Some(format!("Failed to create output directory: {}", e)),
+                error: Some(XettyError::OutputDirCreation(e.to_string()).to_string()),
             };
         }
 
         // Build yt-dlp command
-        let format_selector = if config.output_format.is_audio() {
+        let format_selector = if config.audio_only {
+            // Audio-only mode: use best audio, skip extraction/conversion
+            String::from("bestaudio/best")
+        } else if config.output_format.is_audio() {
             config.output_format.video_format_selector(None)
         } else {
             config
@@ -171,7 +176,9 @@ impl Downloader {
         cmd.arg("--output").arg(&output_template);
         cmd.arg(&item.url);
 
-        if config.output_format.is_audio() {
+        if config.audio_only {
+            // Audio-only mode: no extraction, no conversion, keep default format
+        } else if config.output_format.is_audio() {
             cmd.arg("-x")
                 .arg("--audio-format")
                 .arg(config.output_format.audio_format_for_yt_dlp());
@@ -194,7 +201,7 @@ impl Downloader {
                         }
                     } else {
                         bar.finish();
-                        let error_msg = "Download failed".to_string();
+                        let error_msg = XettyError::DownloadFailed("yt-dlp process exited with error".to_string()).to_string();
                         eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
                         DownloadResult {
                             success: false,
@@ -219,7 +226,7 @@ impl Downloader {
             Err(e) => {
                 bar.finish();
                 let err = if e.kind() == std::io::ErrorKind::NotFound {
-                    "yt-dlp not found".to_string()
+                    XettyError::YtDlpMissing.to_string()
                 } else {
                     e.to_string()
                 };
@@ -242,5 +249,14 @@ impl Downloader {
         println!("\n{}", style("Download summary:").bold().cyan());
         println!("  {} {}", style("Completed:").green(), completed);
         println!("  {} {}", style("Failed:").red(), failed);
+
+        if failed > 0 {
+            println!("\n{}", style("Failed downloads:").bold().red());
+            for result in results.iter().filter(|r| !r.success) {
+                let title = result.title.as_deref().unwrap_or(&result.video_id);
+                let error = result.error.as_deref().unwrap_or("unknown error");
+                println!("  {} {} - {}", style("✗").red(), title, error);
+            }
+        }
     }
 }
