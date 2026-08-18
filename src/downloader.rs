@@ -173,6 +173,7 @@ impl Downloader {
         let mut cmd = Command::new("yt-dlp");
         cmd.args(["-f", &format_selector]);
         cmd.args(["--newline", "--progress"]);
+        cmd.args(["--extractor-args", "youtube:player_client=visionos,web_embedded,mweb"]);
         cmd.arg("--output").arg(&output_template);
         cmd.arg(&item.url);
 

@@ -31,6 +31,8 @@ pub async fn get_playlist_entries(
             "--dump-json",
             "--skip-download",
             "--quiet",
+            "--extractor-args",
+            "youtube:player_client=visionos,web_embedded,mweb",
         ])
         .arg(playlist_url)
         .output()

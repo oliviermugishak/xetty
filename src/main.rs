@@ -113,6 +113,7 @@ async fn main() -> anyhow::Result<()> {
 
             let output = std::process::Command::new("yt-dlp")
                 .args(["--dump-json", "--skip-download"])
+                .args(["--extractor-args", "youtube:player_client=visionos,web_embedded,mweb"])
                 .arg(&url)
                 .output()?;
 
