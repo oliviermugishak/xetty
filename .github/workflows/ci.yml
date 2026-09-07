@@ -15,8 +15,6 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
-    - name: Install system dependencies
-      run: sudo apt-get update && sudo apt-get install -y libudev-dev
     - name: Build
       run: cargo build --verbose
     - name: Run tests
@@ -35,16 +33,19 @@ jobs:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
+    # Cargo.lock is lockfile v4, which requires cargo >= 1.78 to parse.
     - name: Install MSRV toolchain
-      run: rustup toolchain install 1.75 --profile minimal
+      run: rustup toolchain install 1.78 --profile minimal
     - name: Check MSRV
-      run: cargo +1.75 check
+      run: cargo +1.78 check
 
   audit:
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
     - name: Install cargo-deny
-      run: cargo install cargo-deny --locked
+      uses: taiki-e/install-action@v2
+      with:
+        tool: cargo-deny
     - name: Check advisories
       run: cargo deny check advisories

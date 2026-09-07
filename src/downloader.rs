@@ -4,7 +4,9 @@ use crate::playlist::DownloadItem;
 use crate::url::{extract_video_id, is_valid_youtube_url};
 use console::style;
 use indicatif::{MultiProgress, ProgressBar, ProgressStyle};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
+use tokio::io::AsyncBufReadExt;
 use tokio::process::Command;
 use tokio::sync::{Notify, Semaphore};
 
@@ -28,9 +30,22 @@ impl Downloader {
         }
     }
 
-    /// Download multiple videos concurrently using worker pool
-    pub async fn download_all(&self, abort_notify: Arc<Notify>) -> Vec<DownloadResult> {
-        let items = self.resolve_urls().await;
+    /// Download multiple videos concurrently using worker pool.
+    ///
+    /// `aborted` mirrors the abort signal as a plain flag so workers spawned
+    /// after the Ctrl+C notification (which only wakes current waiters) still
+    /// see it.
+    pub async fn download_all(
+        &self,
+        abort_notify: Arc<Notify>,
+        aborted: Arc<AtomicBool>,
+    ) -> Vec<DownloadResult> {
+        // Playlist resolution can take a while — abort must work during it too
+        // (notify_waiters before any worker exists would otherwise be swallowed).
+        let items = tokio::select! {
+            _ = abort_notify.notified() => Vec::new(),
+            items = self.resolve_urls() => items,
+        };
 
         if items.is_empty() {
             return Vec::new();
@@ -52,8 +67,19 @@ impl Downloader {
             let config = self.config.clone();
             let multi_progress = self.multi_progress.clone();
             let abort = abort_notify.clone();
+            let aborted = aborted.clone();
 
             let handle = tokio::spawn(async move {
+                // Check the flag first: covers workers spawned after the notify
+                // fired (notify_waiters only wakes tasks already waiting).
+                if aborted.load(Ordering::SeqCst) {
+                    return DownloadResult {
+                        success: false,
+                        video_id: item.id.clone(),
+                        title: item.title.clone(),
+                        error: Some("Cancelled".to_string()),
+                    };
+                }
                 tokio::select! {
                     _ = abort.notified() => {
                         // Abort requested, return without downloading
@@ -117,7 +143,8 @@ impl Downloader {
         items
     }
 
-    /// Static download method for spawned tasks
+    /// Spawn a yt-dlp download for one item, streaming its output into the
+    /// progress bar. The child is killed when this future is dropped (abort).
     async fn download_item_static(
         item: &DownloadItem,
         config: &DownloadConfig,
@@ -136,11 +163,15 @@ impl Downloader {
         let bar = multi_progress.add(ProgressBar::new(100));
         bar.set_style(
             ProgressStyle::default_spinner()
-                .template("{spinner} {msg} [{elapsed_precise}]")
+                .template("{spinner} {msg} [{elapsed_precise}] {pos}/100")
                 .unwrap(),
         );
         let progress_msg = match item.index {
-            Some(i) => format!("Downloading {}: {}", i, item.title.as_deref().unwrap_or(&item.id)),
+            Some(i) => format!(
+                "Downloading {}: {}",
+                i,
+                item.title.as_deref().unwrap_or(&item.id)
+            ),
             None => format!("Downloading: {}", item.title.as_deref().unwrap_or(&item.id)),
         };
         bar.set_message(progress_msg);
@@ -152,7 +183,7 @@ impl Downloader {
                 success: false,
                 video_id: item.id.clone(),
                 title: item.title.clone(),
-                error: Some(XettyError::OutputDirCreation(e.to_string()).to_string()),
+                error: Some(XettyError::OutputDirCreation(e).to_string()),
             };
         }
 
@@ -173,9 +204,19 @@ impl Downloader {
         let mut cmd = Command::new("yt-dlp");
         cmd.args(["-f", &format_selector]);
         cmd.args(["--newline", "--progress"]);
-        cmd.args(["--extractor-args", "youtube:player_client=visionos,web_embedded,mweb"]);
+        // Parsed stdout must be clean of ANSI codes for stable progress matching.
+        cmd.args(["--color", "never"]);
+        cmd.args([
+            "--extractor-args",
+            "youtube:player_client=visionos,web_embedded,mweb",
+        ]);
         cmd.arg("--output").arg(&output_template);
         cmd.arg(&item.url);
+        // Kill yt-dlp when this future is dropped (Ctrl+C abort) — otherwise
+        // cancelled downloads keep running and writing files in the background.
+        cmd.kill_on_drop(true);
+        // Don't overwrite finished downloads when retrying the same item.
+        cmd.arg("--no-overwrites");
 
         if config.audio_only {
             // Audio-only mode: no extraction, no conversion, keep default format
@@ -188,42 +229,33 @@ impl Downloader {
                 .arg(config.output_format.merge_output_format());
         }
 
-        match cmd.spawn() {
-            Ok(mut child) => match child.wait().await {
-                Ok(status) => {
-                    if status.success() {
-                        bar.finish();
-                        println!("{} Downloaded: {}", style("✓").green(), item.id);
-                        DownloadResult {
-                            success: true,
-                            video_id: item.id.clone(),
-                            title: item.title.clone(),
-                            error: None,
-                        }
-                    } else {
-                        bar.finish();
-                        let error_msg = XettyError::DownloadFailed("yt-dlp process exited with error".to_string()).to_string();
-                        eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
-                        DownloadResult {
-                            success: false,
-                            video_id: item.id.clone(),
-                            title: item.title.clone(),
-                            error: Some(error_msg),
-                        }
-                    }
-                }
-                Err(e) => {
+        let result = run_with_progress(cmd, &bar).await;
+
+        let result = match result {
+            Ok(status) => {
+                if status {
                     bar.finish();
-                    let err = format!("Process error: {}", e);
-                    eprintln!("{} Error: {} ({})", style("✗").red(), item.id, err);
+                    println!("{} Downloaded: {}", style("✓").green(), item.id);
+                    DownloadResult {
+                        success: true,
+                        video_id: item.id.clone(),
+                        title: item.title.clone(),
+                        error: None,
+                    }
+                } else {
+                    bar.finish();
+                    let error_msg =
+                        XettyError::DownloadFailed("yt-dlp process exited with error".to_string())
+                            .to_string();
+                    eprintln!("{} Failed: {} ({})", style("✗").red(), item.id, error_msg);
                     DownloadResult {
                         success: false,
                         video_id: item.id.clone(),
                         title: item.title.clone(),
-                        error: Some(err),
+                        error: Some(error_msg),
                     }
                 }
-            },
+            }
             Err(e) => {
                 bar.finish();
                 let err = if e.kind() == std::io::ErrorKind::NotFound {
@@ -239,7 +271,9 @@ impl Downloader {
                     error: Some(err),
                 }
             }
-        }
+        };
+
+        result
     }
 
     /// Print download summary
@@ -259,5 +293,103 @@ impl Downloader {
                 println!("  {} {} - {}", style("✗").red(), title, error);
             }
         }
+    }
+}
+
+/// Run a yt-dlp child process, parsing `--newline` progress lines into the bar.
+///
+/// stdout is parsed for progress; stderr is drained in the background so the
+/// child never blocks on a full pipe.
+async fn run_with_progress(mut cmd: Command, bar: &ProgressBar) -> std::io::Result<bool> {
+    cmd.stdout(std::process::Stdio::piped());
+    cmd.stderr(std::process::Stdio::piped());
+    let mut child = cmd.spawn()?;
+
+    // Drain stderr concurrently; yt-dlp writes warnings/errors there.
+    let stderr = child.stderr.take();
+    let stderr_task = tokio::spawn(async move {
+        let mut collected = String::new();
+        if let Some(stderr) = stderr {
+            let mut reader = tokio::io::BufReader::new(stderr);
+            let mut line = String::new();
+            while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                collected.push_str(&line);
+                line.clear();
+            }
+        }
+        collected
+    });
+
+    if let Some(stdout) = child.stdout.take() {
+        let mut reader = tokio::io::BufReader::new(stdout);
+        let mut line = String::new();
+        while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+            if let Some(pct) = parse_progress_percent(&line) {
+                bar.set_position(pct);
+            }
+            line.clear();
+        }
+    }
+
+    let status = child.wait().await?;
+    let stderr_text = stderr_task.await.unwrap_or_default();
+
+    if !status.success() && !stderr_text.trim().is_empty() {
+        // Show yt-dlp's own error line rather than a generic message.
+        let last_line = stderr_text.lines().rev().find(|l| !l.trim().is_empty());
+        if let Some(err_line) = last_line {
+            eprintln!("  yt-dlp: {}", err_line.trim());
+        }
+    }
+
+    Ok(status.success())
+}
+
+/// Extract a 0-100 percent from a yt-dlp `--newline` progress line.
+///
+/// Matches the `[download]  42.3%` form and rescales range progress
+/// (`[download] 100% of ~10.00MiB at ...`) implicitly by clamping.
+fn parse_progress_percent(line: &str) -> Option<u64> {
+    let rest = line.strip_prefix("[download]")?;
+    let rest = rest.trim_start();
+    let pct_token = rest.split_whitespace().next()?;
+    let value: f64 = pct_token.strip_suffix('%')?.parse().ok()?;
+    if !(0.0..=100.0).contains(&value) {
+        return None;
+    }
+    Some(value.round() as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_standard_progress_lines() {
+        assert_eq!(
+            parse_progress_percent("[download]  42.3% of    3.50MiB at    1.20MiB/s ETA 00:02"),
+            Some(42)
+        );
+        assert_eq!(parse_progress_percent("[download] 100%"), Some(100));
+        assert_eq!(
+            parse_progress_percent("[download]   0.0% of 10MiB"),
+            Some(0)
+        );
+    }
+
+    #[test]
+    fn ignores_non_progress_lines() {
+        assert_eq!(
+            parse_progress_percent("[info] abc123: Downloading webpage"),
+            None
+        );
+        assert_eq!(parse_progress_percent("ERROR: something broke"), None);
+        assert_eq!(parse_progress_percent(""), None);
+    }
+
+    #[test]
+    fn clamps_out_of_range_percent() {
+        assert_eq!(parse_progress_percent("[download] 150% of junk"), None);
+        assert_eq!(parse_progress_percent("[download] -5% of junk"), None);
     }
 }

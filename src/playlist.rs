@@ -1,6 +1,6 @@
 use crate::error::XettyError;
 use serde::Deserialize;
-use std::process::Command;
+use tokio::process::Command;
 
 /// Represents a playlist entry from yt-dlp
 #[derive(Debug, Deserialize, Clone)]
@@ -20,7 +20,11 @@ pub struct DownloadItem {
     pub index: Option<usize>,
 }
 
-/// Get playlist entries using yt-dlp
+/// Get playlist entries using yt-dlp.
+///
+/// There is deliberately no hard item-count cap here: the interactive
+/// confirmation before the download starts is the safety gate, so confirming
+/// it actually proceeds (limiting happens via `--max-items`).
 pub async fn get_playlist_entries(
     playlist_url: &str,
     max_items: Option<usize>,
@@ -31,11 +35,11 @@ pub async fn get_playlist_entries(
             "--dump-json",
             "--skip-download",
             "--quiet",
-            "--extractor-args",
-            "youtube:player_client=visionos,web_embedded,mweb",
         ])
+        .args(["--extractor-args", crate::EXTRACTOR_ARGS])
         .arg(playlist_url)
         .output()
+        .await
         .map_err(|e| {
             if e.kind() == std::io::ErrorKind::NotFound {
                 XettyError::YtDlpMissing.into()
@@ -56,20 +60,14 @@ pub async fn get_playlist_entries(
         .collect();
 
     let limit = max_items.unwrap_or(entries.len());
-    if max_items.is_none() && entries.len() > 50 {
-        return Err(XettyError::PlaylistTooLarge.into());
-    }
-
     let items: Vec<DownloadItem> = entries
         .into_iter()
         .take(limit)
-        .map(|entry| {
-            DownloadItem {
-                id: entry.id.clone(),
-                url: build_video_url(&entry.id),
-                title: entry.title,
-                index: entry.playlist_index,
-            }
+        .map(|entry| DownloadItem {
+            id: entry.id.clone(),
+            url: build_video_url(&entry.id),
+            title: entry.title,
+            index: entry.playlist_index,
         })
         .collect();
 
@@ -79,4 +77,17 @@ pub async fn get_playlist_entries(
 /// Build full YouTube URL from video ID
 pub fn build_video_url(video_id: &str) -> String {
     format!("https://www.youtube.com/watch?v={}", video_id)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builds_watch_url_from_id() {
+        assert_eq!(
+            build_video_url("dQw4w9WgXcQ"),
+            "https://www.youtube.com/watch?v=dQw4w9WgXcQ"
+        );
+    }
 }

@@ -39,7 +39,7 @@ pub struct DownloadConfigBuilder {
     output_dir: PathBuf,
     quality: Option<Quality>,
     max_items: Option<usize>,
-    concurrency: usize,
+    concurrency: Option<usize>,
     audio_only: bool,
 }
 
@@ -70,7 +70,7 @@ impl DownloadConfigBuilder {
     }
 
     pub fn concurrency(mut self, concurrency: usize) -> Self {
-        self.concurrency = concurrency;
+        self.concurrency = Some(concurrency);
         self
     }
 
@@ -86,8 +86,28 @@ impl DownloadConfigBuilder {
             output_dir: self.output_dir,
             quality: self.quality,
             max_items: self.max_items,
-            concurrency: self.concurrency,
+            // Default matches DownloadConfig::default(); a builder that never
+            // set concurrency must not yield 0 (Semaphore::new(0) deadlocks).
+            concurrency: self.concurrency.unwrap_or(4),
             audio_only: self.audio_only,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn builder_defaults_to_concurrency_four() {
+        let config = DownloadConfig::builder().build();
+        assert_eq!(config.concurrency, 4);
+    }
+
+    #[test]
+    fn builder_zero_concurrency_is_honored() {
+        // Explicit 0 stays 0 — clamped to 1 at the download site, never silent.
+        let config = DownloadConfig::builder().concurrency(0).build();
+        assert_eq!(config.concurrency, 0);
     }
 }

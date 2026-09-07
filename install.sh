@@ -32,7 +32,7 @@ do_install() {
 
   # Check if we're on Arch Linux
   if ! command -v pacman &> /dev/null; then
-    echo "Warning: This script is designed for Arch Linux-based systems (Omazhmy)"
+    echo "Warning: This script is designed for Arch Linux-based systems."
     echo "Proceeding anyway..."
   fi
 
@@ -82,6 +82,10 @@ do_install() {
 
   # Install binary
   echo "Installing binary to $BIN_DIR..."
+  if [[ -e "$BIN_DIR/xetty" ]] && ! as_root test -f "$BIN_DIR/xetty"; then
+    echo "error: $BIN_DIR/xetty exists and is not a regular file; refusing to overwrite" >&2
+    exit 1
+  fi
   as_root install -d -m 0755 "$BIN_DIR"
   as_root install -m 0755 target/release/xetty "$BIN_DIR/xetty"
 

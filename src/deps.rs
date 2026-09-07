@@ -1,4 +1,3 @@
-use crate::error::XettyError;
 use console::style;
 use std::process::Command;
 
@@ -7,7 +6,8 @@ pub fn is_binary_installed(name: &str) -> bool {
     which::which(name).is_ok()
 }
 
-/// Check all required dependencies and install if missing (Arch Linux specific)
+/// Check required dependencies, installing them when `auto_install` is set.
+/// Quiet when everything is present (download/info call this on every run).
 pub async fn ensure_dependencies(auto_install: bool) -> Result<(), anyhow::Error> {
     let mut missing = Vec::new();
 
@@ -20,22 +20,21 @@ pub async fn ensure_dependencies(auto_install: bool) -> Result<(), anyhow::Error
     }
 
     if missing.is_empty() {
-        println!(
-            "{} All dependencies are installed!",
-            style("✓").green().bold()
-        );
-        Ok(())
-    } else if auto_install {
-        install_dependencies(&missing).await?;
-        Ok(())
-    } else if missing.contains(&"ffmpeg") {
-        Err(XettyError::FfmpegMissing.into())
+        return Ok(());
+    }
+
+    if auto_install {
+        install_dependencies(&missing).await
     } else {
-        Err(XettyError::YtDlpMissing.into())
+        Err(anyhow::anyhow!(
+            "missing dependencies: {}. Install them manually or run 'xetty check --auto-install'",
+            missing.join(", ")
+        ))
     }
 }
 
-/// Install missing dependencies on Arch Linux (Omazhmy)
+/// Install missing dependencies. yt-dlp goes through pipx (works on any distro
+/// with Python); ffmpeg uses the best available Arch-based package manager.
 async fn install_dependencies(missing: &[&str]) -> Result<(), anyhow::Error> {
     println!("{}", style("Installing missing dependencies...").yellow());
 
@@ -65,14 +64,18 @@ async fn install_dependencies(missing: &[&str]) -> Result<(), anyhow::Error> {
             }
             "ffmpeg" => {
                 println!("Installing ffmpeg...");
+                // AUR helpers refuse to run as root, so pacman-under-sudo is
+                // the fallback, not the first choice.
                 let status = Command::new("sh")
                     .arg("-c")
-                    .arg("sudo pacman -S ffmpeg --noconfirm 2>/dev/null || yay -S ffmpeg --noconfirm 2>/dev/null || paru -S ffmpeg --noconfirm 2>/dev/null")
+                    .arg("paru -S ffmpeg --noconfirm || yay -S ffmpeg --noconfirm || sudo pacman -S ffmpeg --noconfirm")
                     .status()
                     .map_err(|e| anyhow::anyhow!("Failed to install ffmpeg: {}", e))?;
 
                 if !status.success() {
-                    return Err(anyhow::anyhow!("Failed to install ffmpeg. Please install it manually: sudo pacman -S ffmpeg"));
+                    return Err(anyhow::anyhow!(
+                        "Failed to install ffmpeg. Please install it manually: sudo pacman -S ffmpeg"
+                    ));
                 }
                 println!("{} ffmpeg installed successfully!", style("✓").green());
             }
@@ -95,7 +98,10 @@ pub fn check_dependencies() -> Result<(), anyhow::Error> {
     } else {
         println!("{} yt-dlp not found", style("✗").red());
         println!("  Install with: {}", style("pipx install yt-dlp").yellow());
-        println!("  pipx not installed? See: {}", style("https://pipx.pypa.io").yellow());
+        println!(
+            "  pipx not installed? See: {}",
+            style("https://pipx.pypa.io").yellow()
+        );
     }
 
     if ffmpeg_ok {

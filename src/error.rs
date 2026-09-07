@@ -5,21 +5,12 @@ pub enum XettyError {
     #[error("yt-dlp is not installed")]
     YtDlpMissing,
 
-    #[error("ffmpeg is not installed")]
-    FfmpegMissing,
-
     #[error("invalid URL: {0}")]
     InvalidUrl(String),
 
     #[error("download failed: {0}")]
     DownloadFailed(String),
 
-    #[error("IO error: {0}")]
-    Io(#[from] std::io::Error),
-
-    #[error("Failed to create output directory: {0}")]
-    OutputDirCreation(String),
-
-    #[error("Playlist may contain many or endless items. Use --max-items to limit.")]
-    PlaylistTooLarge,
+    #[error("failed to create output directory: {0}")]
+    OutputDirCreation(#[from] std::io::Error),
 }

@@ -29,11 +29,14 @@
 
 - **`xetty download`** — resolves URLs (single, multi, playlists, auto-generated mixes), spawns concurrent `yt-dlp` workers with progress bars, handles Ctrl+C abort
 - **`xetty info`** — dumps `yt-dlp --dump-json` metadata for a video
-- **`xetty check`** — verifies `yt-dlp` and `ffmpeg` are installed; `--auto-install` installs yt-dlp via pipx
+- **`xetty check`** — verifies `yt-dlp` and `ffmpeg` are installed; `--auto-install` fetches yt-dlp via pipx and ffmpeg via your package manager
 
 ## Quick Start
 
 ### One-liner (Arch Linux)
+
+Piping to bash runs a root-using script straight off the network — skim
+[install.sh](install.sh) first if that bothers you.
 
 ```bash
 curl -sSL https://raw.githubusercontent.com/oliviermugishak/xetty/main/install.sh | bash
@@ -105,7 +108,7 @@ xetty download \
   --url "https://youtube.com/watch?v=VIDEO_2" \
   --concurrency 3
 
-# Quality selection
+# Quality selection (falls back to lower tiers if the video has no 1080p)
 xetty download --url "..." --format mp4 --quality hd1080
 
 # Skip all prompts (non-interactive)
@@ -145,10 +148,10 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 ## Features
 
 - Concurrent downloads with semaphore-based worker pool
-- Playlist auto-expansion with size safety checks
-- Smart quality fallback (4K → 1080p → 720p)
-- Ctrl+C abort with immediate worker cancellation
-- Progress bars via `indicatif`
+- Playlist auto-expansion with an interactive safety prompt (`--max-items` to limit)
+- Smart quality fallback (4K → 1440p → 1080p → …)
+- Ctrl+C abort kills the underlying yt-dlp processes; press twice to force quit
+- Live progress bars parsed from yt-dlp output
 - yt-dlp auto-install via pipx
 - Audio-only mode (no conversion, keeps YouTube's native format)
 
