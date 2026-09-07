@@ -14,4 +14,4 @@ Thumbs.db
 *.swo
 *~
 .vscode/
-.idea/
+.idea/.zcode/

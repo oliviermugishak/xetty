@@ -206,10 +206,9 @@ impl Downloader {
         cmd.args(["--newline", "--progress"]);
         // Parsed stdout must be clean of ANSI codes for stable progress matching.
         cmd.args(["--color", "never"]);
-        cmd.args([
-            "--extractor-args",
-            "youtube:player_client=visionos,web_embedded,mweb",
-        ]);
+        // No forced player clients: yt-dlp's maintained defaults handle the
+        // YouTube client/PO Token policy, and forcing a list (e.g. mweb) makes
+        // downloads demand GVS PO Tokens we can't supply.
         cmd.arg("--output").arg(&output_template);
         cmd.arg(&item.url);
         // Kill yt-dlp when this future is dropped (Ctrl+C abort) — otherwise
@@ -334,15 +333,38 @@ async fn run_with_progress(mut cmd: Command, bar: &ProgressBar) -> std::io::Resu
     let status = child.wait().await?;
     let stderr_text = stderr_task.await.unwrap_or_default();
 
-    if !status.success() && !stderr_text.trim().is_empty() {
-        // Show yt-dlp's own error line rather than a generic message.
+    // Surface yt-dlp's own diagnostics even on success: warnings like missing
+    // PO Tokens predict intermittent failures that a bare exit code hides.
+    let notes = stderr_notes(&stderr_text);
+    for line in &notes {
+        bar.println(format!("  yt-dlp {line}"));
+    }
+
+    if !status.success()
+        && !stderr_text.trim().is_empty()
+        && !notes.iter().any(|l| l.starts_with("ERROR:"))
+    {
+        // Show yt-dlp's own error line rather than a generic message when the
+        // diagnostics above didn't already include one.
         let last_line = stderr_text.lines().rev().find(|l| !l.trim().is_empty());
         if let Some(err_line) = last_line {
-            eprintln!("  yt-dlp: {}", err_line.trim());
+            bar.println(format!("  yt-dlp: {}", err_line.trim()));
         }
     }
 
     Ok(status.success())
+}
+
+/// Extract yt-dlp diagnostic lines (`WARNING:`/`ERROR:`) from collected stderr.
+///
+/// Progress goes to stdout; stderr carries the signals that explain
+/// intermittent download failures (PO Token warnings, bot checks, retries).
+fn stderr_notes(stderr: &str) -> Vec<&str> {
+    stderr
+        .lines()
+        .map(str::trim)
+        .filter(|l| l.starts_with("WARNING:") || l.starts_with("ERROR:"))
+        .collect()
 }
 
 /// Extract a 0-100 percent from a yt-dlp `--newline` progress line.
@@ -391,5 +413,23 @@ mod tests {
     fn clamps_out_of_range_percent() {
         assert_eq!(parse_progress_percent("[download] 150% of junk"), None);
         assert_eq!(parse_progress_percent("[download] -5% of junk"), None);
+    }
+
+    #[test]
+    fn extracts_warning_and_error_lines() {
+        let stderr = "WARNING: [youtube] abc: needs a PO Token\n\
+                      [download] something on stderr\n\
+                      ERROR: unable to download video data: HTTP Error 403\n";
+        let notes = stderr_notes(stderr);
+        assert_eq!(notes.len(), 2);
+        assert!(notes[0].starts_with("WARNING:"));
+        assert!(notes[0].contains("PO Token"));
+        assert!(notes[1].starts_with("ERROR:"));
+    }
+
+    #[test]
+    fn no_notes_for_clean_stderr() {
+        assert!(stderr_notes("").is_empty());
+        assert!(stderr_notes("[info] abc: Downloading webpage\n").is_empty());
     }
 }

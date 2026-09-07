@@ -36,7 +36,6 @@ pub async fn get_playlist_entries(
             "--skip-download",
             "--quiet",
         ])
-        .args(["--extractor-args", crate::EXTRACTOR_ARGS])
         .arg(playlist_url)
         .output()
         .await

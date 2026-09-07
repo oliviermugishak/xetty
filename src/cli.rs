@@ -57,6 +57,10 @@ pub enum Commands {
         /// Auto-install missing dependencies
         #[arg(long)]
         auto_install: bool,
+
+        /// Upgrade yt-dlp to the latest version via pipx
+        #[arg(long)]
+        update: bool,
     },
 }
 

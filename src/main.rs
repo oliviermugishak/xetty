@@ -19,10 +19,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use tokio::sync::Notify;
 
-/// Shared yt-dlp extractor args — YouTube's client policy changes often, so
-/// keep this in one place (download, info, and playlist resolution all use it).
-pub const EXTRACTOR_ARGS: &str = "youtube:player_client=visionos,web_embedded,mweb";
-
 #[tokio::main]
 async fn main() {
     std::process::exit(run().await);
@@ -165,7 +161,6 @@ async fn run() -> i32 {
 
             let output = match tokio::process::Command::new("yt-dlp")
                 .args(["--dump-json", "--skip-download"])
-                .args(["--extractor-args", EXTRACTOR_ARGS])
                 .arg(&url)
                 .output()
                 .await
@@ -187,7 +182,13 @@ async fn run() -> i32 {
                 1
             }
         }
-        Commands::Check { auto_install } => {
+        Commands::Check {
+            auto_install,
+            update,
+        } => {
+            if update {
+                return deps::upgrade_ytdlp().await;
+            }
             if auto_install {
                 if let Err(e) = ensure_dependencies(true).await {
                     eprintln!("{} {}", style("ERROR:").red().bold(), e);

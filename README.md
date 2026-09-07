@@ -87,6 +87,35 @@ pipx install yt-dlp
 pipx upgrade yt-dlp
 ```
 
+### PO Token warnings, HTTP 403, or downloads timing out
+
+YouTube requires **Proof of Origin (PO) Tokens** from some of its internal
+clients to prove requests are genuine. Which clients need a token — and when —
+changes over time; yt-dlp's own default client selection tracks that policy,
+which is exactly why xetty does not force any client list. If you previously
+added a `player_client=...` extractor-arg (in a yt-dlp config file or an old
+xetty version), remove it: forcing a client like `mweb` makes yt-dlp demand
+GVS PO Tokens that nothing supplies, and downloads fail intermittently with
+403s or timeouts.
+
+In order, try:
+
+1. **Update yt-dlp** — most YouTube-side breakage is fixed upstream within days:
+   `xetty check --update` (or `pipx upgrade yt-dlp`)
+2. **Read the warnings** — xetty now prints yt-dlp's `WARNING:` lines even when
+   a download succeeds; they name the exact token/client involved
+3. **Install a PO Token provider** — only needed if warnings persist after
+   updating ([PO Token Guide](https://github.com/yt-dlp/yt-dlp/wiki/PO-Token-Guide)):
+   ```bash
+   pipx inject yt-dlp bgutil-ytdlp-pot-provider
+   # script-mode provider (no daemon; needs node or deno):
+   git clone --single-branch --branch 1.3.2 --depth 1 \
+     https://github.com/Brainicism/bgutil-ytdlp-pot-provider.git \
+     ~/bgutil-ytdlp-pot-provider
+   cd ~/bgutil-ytdlp-pot-provider/server && npm ci && npx tsc
+   ```
+   `xetty check` reports which providers it detects.
+
 ## Usage
 
 ```bash
@@ -143,7 +172,10 @@ xetty info --url "https://youtube.com/watch?v=VIDEO_ID"
 
 | Option             | Description                        | Default |
 |--------------------|------------------------------------|---------|
-| `--auto-install`   | Install missing deps (yt-dlp via pipx)  | `false` |
+| `--auto-install`   | Install missing deps (yt-dlp via pipx, ffmpeg via package manager) | `false` |
+| `--update`         | Upgrade yt-dlp to the latest version via pipx       | `false` |
+
+`xetty check` also reports yt-dlp staleness (YouTube breaks old versions often) and whether a PO Token provider plugin is detected.
 
 ## Features
 
